@@ -1,0 +1,8 @@
+# XcodeGen / Xcode generated files
+Shiguang.xcodeproj/
+Shiguang/Info.plist
+DerivedData/
+build/
+*.xcarchive
+*.ipa
+.DS_Store
