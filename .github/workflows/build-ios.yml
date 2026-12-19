@@ -1,0 +1,82 @@
+name: Build unsigned iOS IPA
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'Shiguang/**'
+      - 'project.yml'
+      - '.github/workflows/build-ios.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: build-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned archive
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Shiguang.xcodeproj \
+            -scheme Shiguang \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Shiguang.xcarchive" \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            2>&1 | tee "$RUNNER_TEMP/xcodebuild.log"
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="$RUNNER_TEMP/Shiguang.xcarchive/Products/Applications/Shiguang.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Shiguang.app not found in archive"
+            ls -R "$RUNNER_TEMP/Shiguang.xcarchive/Products" || true
+            exit 1
+          fi
+          rm -rf "$RUNNER_TEMP/ipa" "$RUNNER_TEMP/Payload"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/Shiguang.app"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qry "$RUNNER_TEMP/Shiguang-unsigned.ipa" Payload
+          ls -lh "$RUNNER_TEMP/Shiguang-unsigned.ipa"
+          unzip -l "$RUNNER_TEMP/Shiguang-unsigned.ipa" | head -25
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Shiguang-unsigned-ipa
+          path: ${{ runner.temp }}/Shiguang-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: ${{ runner.temp }}/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 7
